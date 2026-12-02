@@ -14,6 +14,7 @@ An atServer is just like a key-value store database, so you can use the REPL com
 - `/get <atKey>` - Gets the value of the atKey.
 - `/put <atKey> <value>` - Puts the value into the atKey.
 - `/delete <atKey>` - Deletes the atKey.
+- `/notify <atKey> <value>` - Sends an encrypted update notification to the atSign the atKey is shared with. Nothing is stored as a record.
 - `/monitor [regex]` - Monitors for atKeys that match the regex. Defaults to omitting the following list of strings: `['statsNotification']`.
 - `/help` - Prints the usage of the REPL commands.
 - `/inspect [regex]` - inspects AtKeys and gives you an interactive experience where you can enter an index and either v (view) or d (delete) the AtKey. By default, the regex omits the following list of strings: `['shared_key', 'signing_privatekey', 'signing_publickey', 'publickey']`. When it prompts you to enter an index, you can also enter 'l' to relist the keys or 'q' to quit the interactive mode.
@@ -36,3 +37,7 @@ We omit certain keys from the default regexes for the following reasons:
 
 1. For monitor mode, we default regex to omit statsNotification because the atServer automatically sends stats notifications which are not useful for the user.
 2. For inspect keys mode, we default regex to omit the following list of strings: `['shared_key', 'signing_privatekey', 'signing_publickey', 'publickey']` because these keys are not useful for the user to inspect, and they are used for the atClient to function properly. Generally, these should not be deleted or tampered with unless you know what you are doing.
+
+## One-shot mode
+
+`at_repl -a <atSign> -c <command>` runs commands without the interactive loop. `/inspect` and `/inspect_notify` print their lists instead of entering an interactive mode, and `/monitor` runs until `--monitor-timeout`, `--monitor-count`, SIGINT or SIGTERM. Each run authenticates with a temporary storage directory so that parallel runs for one atSign do not fight over the Hive lock under `~/.atsign`.

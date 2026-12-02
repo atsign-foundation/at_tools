@@ -30,20 +30,95 @@ dart pub global activate . -s path
 ### Usage
 
 ```sh
-$ dart run bin/at_repl.dart --help
-Usage: at_repl [options]
+$ at_repl --help
+Usage: at_repl -a <atSign> [options]
+       at_repl -a <atSign> [options] -c <command> [-c <command> ...]
+
+Without -c, at_repl starts an interactive REPL. With -c, it authenticates,
+runs each command in order, prints results on stdout and errors on stderr,
+then exits.
 
 Options:
--a, --atSign (mandatory)    The atSign to use
-    --root-domain           The root domain (optionally host:port) to connect to
-                            (defaults to "root.atsign.org:64")
--k, --keys=<path>           Directory that contains the .atKeys file
--v, --[no-]verbose          Enable verbose output
--h, --[no-]help             Show this help message
--V, --[no-]version          Show at_repl version
+-a, --atSign=<atSign>              Required. The atSign to authenticate as, e.g.
+                                   @alice. Alias: --atsign
+-r, --root-domain=<host[:port]>    Root server used to find the atServer.
+                                   Formats: host, host:port, proxy:host,
+                                   proxy:host:port (port defaults to 64).
+                                   Aliases: --rootDomain, --root-url, --rootUrl
+                                   (defaults to "root.atsign.org:64")
+-k, --key-file=<path>              Path to the .atKeys file, or to a directory
+                                   that holds <atSign>_key.atKeys. Defaults to
+                                   ~/.atsign/keys/<atSign>_key.atKeys. Aliases:
+                                   --keys, --keys-file
+-c, --command=<command>            Run one REPL command or raw protocol verb and
+                                   exit instead of starting the interactive
+                                   REPL. Repeat to run several in order; the run
+                                   stops at the first failure.
+    --json                         With --command, print one JSON object per
+                                   result on stdout and JSON errors on stderr.
+    --monitor-timeout=<seconds>    With --command "/monitor", stop after this
+                                   many seconds.
+    --monitor-count=<n>            With --command "/monitor", stop after this
+                                   many notifications.
+-v, --verbose                      Log at info level to stderr.
+-h, --help                         Show this help message.
+-V, --version                      Show the at_repl version.
 
-Use --version or -V to print the current version.
+Commands (interactive, or as the value of -c):
+  /scan [regex]            List record keys, optionally filtered by regex
+  /get <atKey>             Print the decrypted value of a record
+  /put <atKey> <value>     Create or update a record
+  /delete <atKey>          Delete a record
+  /notify <atKey> <value>  Send an encrypted update notification to the
+                           key's sharedWith atSign
+  /inspect [regex]         Interactive: browse keys. With -c: list keys,
+                           hiding shared_key, publickey and signing keys
+                           unless a regex is given
+  /inspect_notify          Interactive: browse notifications. With -c:
+                           list them (notify:list)
+  /monitor [regex]         Print incoming notifications (default skips
+                           statsNotification)
+  /help                    Show the REPL command help
+  /q, /quit                Quit
+  <verb>                   Anything else is sent as a raw protocol verb,
+                           e.g. "scan", "llookup:phone.wavi@alice",
+                           "notify:list", "stats"
+
+Exit codes with -c:
+  0   every command succeeded
+  1   a command failed (error response, key not found, rejected update)
+  2   authentication or connection failed
+  64  usage error (bad option or command syntax)
 ```
+
+### One-shot commands
+
+Pass `-c` to run commands without the interactive REPL. Each `-c` runs in
+order and the run stops at the first failure. Results go to stdout, errors to
+stderr, and the exit code says what happened.
+
+```sh
+at_repl -a @alice -c "/put @bob:greeting.demo@alice hello bob"
+at_repl -a @alice -c "/get @bob:greeting.demo@alice"
+at_repl -a @alice -c "/scan demo" -c "llookup:public:publickey@alice"
+at_repl -a @alice --json -c "/scan demo"
+at_repl -a @bob --monitor-count 1 --monitor-timeout 60 -c "/monitor demo"
+```
+
+With `--json`, every result is one line such as
+`{"command":"/scan demo","ok":true,"result":["greeting.demo@alice"]}` and every
+error is one line on stderr such as
+`{"command":"/get x.demo@alice","ok":false,"exitCode":1,"error":"..."}`.
+
+One-shot runs use a temporary local storage directory that is deleted on
+exit, so several can run at the same time for the same atSign. The interactive
+REPL uses the shared storage under `~/.atsign`, so only one interactive session
+per atSign can run at a time.
+
+### Agent skill
+
+[.agents/skills/at-repl/SKILL.md](.agents/skills/at-repl/SKILL.md) teaches AI
+agents how to read and write AtRecords with at_repl.
 
 ### Example Execution
 

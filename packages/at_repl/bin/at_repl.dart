@@ -1,93 +1,131 @@
 import 'dart:async';
-import 'package:at_commons/at_commons.dart';
+import 'dart:io';
+
+import 'package:at_client/at_client.dart';
+import 'package:at_repl/at_client_backend.dart';
+import 'package:at_repl/authenticator.dart';
+import 'package:at_repl/cli_options.dart';
+import 'package:at_repl/exit_codes.dart';
 import 'package:at_repl/repl.dart';
+import 'package:at_repl/single_command_runner.dart';
 import 'package:at_repl/src/version.dart';
 import 'package:at_utils/at_utils.dart';
 import 'package:io/ansi.dart';
-import 'package:args/args.dart';
 
 Future<void> main(List<String> args) async {
-  // ArgParser, look for -a <atSign>, and --root-domain (<host>[:port]) defaults to root.atsign.org:64, and --verbose or -v for verbose output
-  final parser = ArgParser()
-    ..addOption('atSign',
-      abbr: 'a',
-      help: 'The atSign to use',
-      mandatory: true)
-    ..addOption('root-domain',
-      abbr: 'r',
-      defaultsTo: 'root.atsign.org:64',
-      help: 'The root domain to connect to. Formats: host, host:port, proxy:host:port',
-      aliases: ['rootUrl', 'rootDomain', 'root-url'])
-    ..addOption('key-file',
-      abbr: 'k',
-      aliases: ['keys', 'keys-file'],
-      help: 'Path to the .atKeys file')
-    ..addFlag('verbose',
-      abbr: 'v',
-      defaultsTo: false,
-      help: 'Enable verbose output')
-    ..addFlag('help',
-      abbr: 'h',
-      defaultsTo: false,
-      help: 'Show this help message')
-    ..addFlag('version',
-      defaultsTo: false,
-      help: 'Show at_repl version');
+  AtSignLogger.defaultLoggingHandler = AtSignLogger.stdErrLoggingHandler;
 
-  if (args.contains('--version')) {
-    _printVersion();
-    return;
-  }
-
-  if (args.contains('-h') || args.contains('--help')) {
-    _printUsage(parser);
-    return;
-  }
-
-  late ArgResults results;
+  final CliOptions options;
   try {
-    results = parser.parse(args);
-  } catch (e) {
-    print('Error: $e');
-    print('');
-    _printUsage(parser);
+    options = CliOptions.parse(args);
+  } on FormatException catch (e) {
+    stderr.writeln('Error: ${e.message}');
+    stderr.writeln();
+    stderr.write(CliOptions.usage());
+    await _exit(ExitCodes.usage);
     return;
   }
 
-  final Atsign atSign = (results['atSign'] as Atsign).toAtsign();
-  final String rootUrl = results['root-domain'] as String;
-  final String? keysPath = results['key-file'] as String?;
-  final bool verbose = results['verbose'] as bool;
+  if (options.showHelp) {
+    stdout.write(CliOptions.usage());
+    return;
+  }
+  if (options.showVersion) {
+    stdout.writeln(packageVersion);
+    return;
+  }
 
-  late final AtRootDomain rootDomain;
+  AtSignLogger.root_level = options.verbose ? 'info' : 'shout';
+
+  if (options.isSingleMode) {
+    final Completer<int> result = Completer<int>();
+    runZonedGuarded(() {
+      _runSingle(options).then(result.complete);
+    }, (Object error, StackTrace stackTrace) {
+      if (options.verbose) {
+        stderr.writeln('Background error: $error');
+      }
+    });
+    await _exit(await result.future);
+    return;
+  }
+  await _runInteractive(options);
+}
+
+Future<int> _runSingle(CliOptions options) async {
+  final Directory storage =
+      await Directory.systemTemp.createTemp('at_repl_storage_');
+  AtClient? atClient;
   try {
-    rootDomain = AtRootDomain.parse(rootUrl);
+    try {
+      atClient = await Authenticator().authenticate(
+        rootDomain: options.rootDomain,
+        atSign: options.atSign!,
+        keysPath: options.keysPath,
+        storageDirectory: storage.path,
+      );
+    } catch (e) {
+      stderr.writeln('Error: authentication failed for ${options.atSign}: $e');
+      return ExitCodes.authenticationFailed;
+    }
+
+    final SingleCommandRunner runner = SingleCommandRunner(
+      AtClientBackend(atClient),
+      out: stdout,
+      err: stderr,
+      json: options.json,
+      monitorTimeout: options.monitorTimeout,
+      monitorCount: options.monitorCount,
+      stopSignal: _stopSignal(),
+    );
+    return await runner.runAll(options.commands);
   } catch (e) {
-    print('Error: invalid root domain "$rootUrl": $e');
-    print('');
-    _printUsage(parser);
-    return;
+    stderr.writeln('Error: $e');
+    return ExitCodes.commandFailed;
+  } finally {
+    try {
+      await atClient?.stop();
+      await storage.delete(recursive: true);
+    } catch (_) {}
   }
+}
 
-  AtSignLogger.root_level = verbose ? 'info' : 'shout';
-
-  REPL repl = REPL();
+Future<void> _runInteractive(CliOptions options) async {
+  final REPL repl = REPL();
   repl.outputStream.writeln(blue.wrap(
-      "Starting at_repl with Atsign: $atSign (${rootDomain.rootDomain}:${rootDomain.rootPort}) ..."));
-  await repl.authenticate(
-      rootDomain: rootDomain,
-      atSign: atSign,
-      keysPath: keysPath);
+      "Starting at_repl with Atsign: ${options.atSign} (${options.rootDomain.rootDomain}:${options.rootDomain.rootPort}) ..."));
+  try {
+    await repl.authenticate(
+        rootDomain: options.rootDomain,
+        atSign: options.atSign!,
+        keysPath: options.keysPath);
+  } catch (e) {
+    stderr.writeln(
+        red.wrap('Error: authentication failed for ${options.atSign}: $e'));
+    await _exit(ExitCodes.authenticationFailed);
+    return;
+  }
   repl.start();
 }
 
-void _printUsage(ArgParser parser) {
-  print('Usage: at_repl [options]');
-  print('');
-  print('Options:');
-  print(parser.usage);
+Future<void> _stopSignal() {
+  final List<Stream<ProcessSignal>> signals = <Stream<ProcessSignal>>[
+    ProcessSignal.sigint.watch(),
+    if (!Platform.isWindows) ProcessSignal.sigterm.watch(),
+  ];
+  final Completer<void> stopped = Completer<void>();
+  for (final Stream<ProcessSignal> signal in signals) {
+    signal.first.then((_) {
+      if (!stopped.isCompleted) {
+        stopped.complete();
+      }
+    });
+  }
+  return stopped.future;
 }
 
-void _printVersion() {
-  print(packageVersion);
+Future<void> _exit(int code) async {
+  await stdout.flush();
+  await stderr.flush();
+  exit(code);
 }
