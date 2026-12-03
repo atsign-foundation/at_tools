@@ -1,10 +1,13 @@
 ## 2.2.0
 - feat: `-c|--command` runs one REPL command or raw protocol verb (repeatable)
   and exits, with results on stdout, errors on stderr and exit codes
-  0 (success), 1 (command failed), 2 (authentication failed), 64 (usage error)
-- feat: `--json` prints one JSON object per result in `--command` mode
+  0 (success), 1 (command failed), 2 (authentication failed), 64 (usage error),
+  130 (interrupted by SIGINT or SIGTERM)
+- feat: `--json` prints one JSON object per result in `--command` mode, and
+  one JSON error object per failure on stderr, option and authentication
+  errors included
 - feat: `--monitor-timeout` and `--monitor-count` bound `/monitor` in
-  `--command` mode
+  `--command` mode, and SIGINT or SIGTERM ends it with exit code 0
 - feat: `/notify <atKey> <value>` sends an encrypted update notification
 - feat: `--atsign` alias and `-V` abbreviation for `--version`
 - feat: agent skill at `.agents/skills/at-repl/SKILL.md`

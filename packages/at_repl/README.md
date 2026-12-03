@@ -89,6 +89,7 @@ Exit codes with -c:
   1   a command failed (error response, key not found, rejected update)
   2   authentication or connection failed
   64  usage error (bad option or command syntax)
+  130 interrupted by SIGINT or SIGTERM (except during /monitor)
 ```
 
 ### One-shot commands

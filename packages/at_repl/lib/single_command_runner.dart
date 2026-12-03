@@ -18,6 +18,8 @@ class SingleCommandRunner {
   final Duration? _monitorTimeout;
   final int? _monitorCount;
   final Future<void>? _stopSignal;
+  bool _stopped = false;
+  bool _silenced = false;
 
   SingleCommandRunner(
     this._backend, {
@@ -32,12 +34,17 @@ class SingleCommandRunner {
         _json = json,
         _monitorTimeout = monitorTimeout,
         _monitorCount = monitorCount,
-        _stopSignal = stopSignal;
+        _stopSignal = stopSignal {
+    unawaited(stopSignal?.then((_) => _stopped = true));
+  }
 
   Future<int> runAll(List<String> commands) async {
     for (final String command in commands) {
-      final int code = await run(command);
-      if (code != ExitCodes.success) {
+      if (_stopped) {
+        return ExitCodes.interrupted;
+      }
+      final int code = await _runUntilStopped(command);
+      if (code != ExitCodes.success || _stopped) {
         return code;
       }
     }
@@ -68,9 +75,8 @@ class SingleCommandRunner {
       return;
     }
 
-    final int space = command.indexOf(RegExp(r'\s'));
-    final String name = space == -1 ? command : command.substring(0, space);
-    final String rest = space == -1 ? '' : command.substring(space + 1).trim();
+    final String name = _commandName(command);
+    final String rest = command.substring(name.length).trim();
 
     switch (name) {
       case '/help':
@@ -230,7 +236,35 @@ class SingleCommandRunner {
     _emit(command, decoded, <String>[decoded is String ? data : data.trim()]);
   }
 
+  Future<int> _runUntilStopped(String command) {
+    final Future<void>? stop = _stopSignal;
+    if (stop == null || _commandName(command.trim()) == '/monitor') {
+      return run(command);
+    }
+    bool finished = false;
+    return Future.any(<Future<int>>[
+      run(command).whenComplete(() => finished = true),
+      stop.then((_) {
+        if (finished) {
+          return ExitCodes.success;
+        }
+        final int code =
+            _fail(command.trim(), 'Interrupted.', ExitCodes.interrupted);
+        _silenced = true;
+        return code;
+      }),
+    ]);
+  }
+
+  String _commandName(String command) {
+    final int space = command.indexOf(RegExp(r'\s'));
+    return space == -1 ? command : command.substring(0, space);
+  }
+
   void _emit(String command, Object? result, List<String> lines) {
+    if (_silenced) {
+      return;
+    }
     if (_json) {
       _out.writeln(jsonEncode(
           <String, Object?>{'command': command, 'ok': true, 'result': result}));
@@ -242,6 +276,9 @@ class SingleCommandRunner {
   }
 
   int _fail(String command, String message, int code) {
+    if (_silenced) {
+      return code;
+    }
     if (_json) {
       _err.writeln(jsonEncode(<String, Object?>{
         'command': command,

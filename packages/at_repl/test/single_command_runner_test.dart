@@ -153,6 +153,49 @@ void main() {
       expect(code, ExitCodes.commandFailed);
       expect(backend.records.keys, <String>['a.demo@alice']);
     });
+
+    test('a stop signal interrupts a slow command and skips the rest',
+        () async {
+      final Completer<void> stop = Completer<void>();
+      backend.scanGate = Completer<void>();
+      final Future<int> result = runner(stopSignal: stop.future)
+          .runAll(<String>['/scan', '/put a.demo@alice 1']);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      stop.complete();
+
+      expect(await result, ExitCodes.interrupted);
+      expect(err.toString(), 'Error: Interrupted.\n');
+      backend.scanGate!.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(out.toString(), isEmpty);
+      expect(backend.records, isEmpty);
+    });
+
+    test('an interrupt names the running command, not an earlier one',
+        () async {
+      final Completer<void> stop = Completer<void>();
+      backend.scanGate = Completer<void>();
+      final Future<int> result = runner(json: true, stopSignal: stop.future)
+          .runAll(<String>['/put a.demo@alice 1', '/scan', '/get x@alice']);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      stop.complete();
+
+      expect(await result, ExitCodes.interrupted);
+      final List<Map<String, dynamic>> errors = jsonLines(err);
+      expect(errors.single['command'], '/scan');
+      expect(errors.single['exitCode'], ExitCodes.interrupted);
+    });
+
+    test('a stop signal before a command skips it', () async {
+      final SingleCommandRunner stopped =
+          runner(stopSignal: Future<void>.value());
+      await Future<void>.delayed(Duration.zero);
+
+      final int code = await stopped.runAll(<String>['/put a.demo@alice 1']);
+
+      expect(code, ExitCodes.interrupted);
+      expect(backend.records, isEmpty);
+    });
   });
 
   group('raw verbs', () {
@@ -265,6 +308,21 @@ void main() {
 
       expect(await result, ExitCodes.success);
       expect(out.toString(), '{"id":"x"}\n');
+    });
+
+    test('a stop signal during monitor ends the run with exit code 0',
+        () async {
+      final Completer<void> stop = Completer<void>();
+      backend.records['a.demo@alice'] = '1';
+      final Future<int> result = runner(stopSignal: stop.future).runAll(
+          <String>['/get a.demo@alice', '/monitor', '/put b.demo@alice 2']);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      stop.complete();
+
+      expect(await result, ExitCodes.success);
+      expect(err.toString(), isEmpty);
+      expect(out.toString(), '1\n');
+      expect(backend.records.keys, <String>['a.demo@alice']);
     });
 
     test('monitor stream errors fail the command', () async {

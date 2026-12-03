@@ -168,6 +168,7 @@ void main() {
         '/help',
         '/quit',
         '64',
+        '130',
       ]) {
         expect(usage, contains(text));
       }

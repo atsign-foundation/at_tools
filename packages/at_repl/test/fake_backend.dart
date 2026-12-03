@@ -13,9 +13,11 @@ class FakeBackend implements ReplBackend {
   String? lastMonitorRegex;
   bool monitorStopped = false;
   bool putResult = true;
+  Completer<void>? scanGate;
 
   @override
   Future<List<String>> scan(String? regex) async {
+    await scanGate?.future;
     final RegExp? pattern = regex == null ? null : RegExp(regex);
     return records.keys
         .where((String key) => pattern == null || pattern.hasMatch(key))

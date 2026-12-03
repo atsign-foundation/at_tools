@@ -68,6 +68,7 @@ at_repl -a @alice -c "<command>" [-c "<command>" ...] [--json]
 | 1 | a command failed: `error:` response, key not found, rejected update or delete, network error |
 | 2 | authentication or connection failed (bad keys path, wrong root, PKAM failure) |
 | 64 | usage error: bad option, unknown `/command`, missing argument, invalid regex, raw `monitor` verb |
+| 130 | interrupted by SIGINT or SIGTERM outside `/monitor`; later commands are skipped, but an interrupted write may already have reached the atServer |
 
 ### Text output (default)
 
@@ -97,6 +98,9 @@ Each failure is one line on stderr, and stdout gets nothing for it:
 ```json
 {"command":"/get x.demo@alice","ok":false,"exitCode":1,"error":"AtKeyNotFoundException: ..."}
 ```
+
+Option errors (exit 64) and authentication errors (exit 2) use the same shape
+with `"command":null`.
 
 `result` is a list of keys for `/scan` and `/inspect`, a string (or null) for
 `/get`, `{"atKey": ...}` for `/put` and `/delete`, `{"atKey": ...,
@@ -218,7 +222,7 @@ at_repl -a @bob --monitor-count 1 --monitor-timeout 60 -c "/monitor demo"
 - `/monitor [regex]` subscribes on the server and decrypts values. Without a
   regex it skips `statsNotification`. It stops at `--monitor-count`
   notifications, after `--monitor-timeout` seconds, or on SIGINT/SIGTERM, and
-  exits 0 in each case. With neither flag it runs until killed, so always pass
+  succeeds in each case. A signal also skips any later `-c` commands. With neither flag it runs until killed, so always pass
   at least one from an agent.
 - Start `/monitor` before sending: it only reports notifications that arrive
   while it runs. To test end to end, run the monitor in the background, wait a
