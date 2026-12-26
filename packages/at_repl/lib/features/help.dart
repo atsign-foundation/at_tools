@@ -1,9 +1,9 @@
 import 'dart:io';
 import 'package:io/ansi.dart';
 
-void printUsage([IOSink? stream]) {
-  final output = stream ?? stdout;
-  
+void printUsage([StringSink? stream]) {
+  final StringSink output = stream ?? stdout;
+
   output.writeln(lightRed.wrap("\n AtClient REPL"));
   output.writeln("Notes:");
   output.writeln(
@@ -12,7 +12,7 @@ void printUsage([IOSink? stream]) {
   output.write(
       "    2) In the usage examples below, it is assumed that the atSign being used is ");
   output.writeln(green.wrap("@alice \n"));
-  output.write(magenta.wrap(" help or /help"));
+  output.write(magenta.wrap("/help"));
   output.writeln("- print this help message \n");
 
   output.write(magenta.wrap("/scan"));
@@ -52,13 +52,19 @@ void printUsage([IOSink? stream]) {
   output.writeln(
       "- delete the record with this atKeyName (e.g. /delete test@alice) \n");
 
+  output.write(magenta.wrap("/notify"));
+  output.write(green.wrap(" <atKeyName> "));
+  output.write(lightBlue.wrap(" <value> "));
+  output.writeln(
+      "- send an encrypted update notification to the atSign the key is shared with (e.g. /notify @bob:ping.demo@alice hello). Nothing is stored as a record \n");
+
   output.write(magenta.wrap("/q or /quit"));
   output.writeln("- will quit the REPL \n");
 
   output.write(magenta.wrap("/inspect"));
   output.write(green.wrap(" [regex] "));
   output.writeln(
-      "- enter inspect mode to browse and manage AtKeys, optionally filtered by regex (default: excludes shared_key, publickey, and signing_privatekey) \n");
+      "- enter inspect mode to browse and manage AtKeys, optionally filtered by regex (default: excludes shared_key, signing_privatekey, signing_publickey, and publickey) \n");
 
   output.write(magenta.wrap("/inspect_notify"));
   output.writeln(

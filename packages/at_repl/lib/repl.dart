@@ -2,8 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:at_client/at_client.dart';
-import 'package:at_onboarding_cli/at_onboarding_cli.dart';
-import 'package:at_utils/at_utils.dart';
+import 'package:at_repl/authenticator.dart';
 import 'package:at_repl/repl_exception.dart';
 import 'package:io/ansi.dart';
 import 'interactive_session.dart';
@@ -12,6 +11,7 @@ import 'features/help.dart';
 import 'features/get.dart';
 import 'features/put.dart';
 import 'features/delete.dart';
+import 'features/notify.dart';
 import 'features/scan.dart';
 import 'features/inspect_keys.dart';
 import 'features/inspect_notifications.dart';
@@ -39,7 +39,9 @@ class REPL {
     required String atSign,
     String? keysPath,
   }) async {
-    return await _pkamAuth(rootDomain, atSign, keysPath);
+    atClient = await Authenticator()
+        .authenticate(rootDomain: rootDomain, atSign: atSign, keysPath: keysPath);
+    return true;
   }
 
   void start() {
@@ -96,10 +98,6 @@ class REPL {
     } else {
       outputStream.write("$atSign: ");
     }
-
-    if (outputStream == stdout) {
-      stdout.flush();
-    }
   }
 
   String _getAtSign() {
@@ -108,66 +106,6 @@ class REPL {
     } catch (e) {
       return "@unknown";
     }
-  }
-
-  Future<bool> _pkamAuth(final AtRootDomain rootDomain,
-      final String atSign, final String? keysPath) async {
-    AtOnboardingPreference pref = AtOnboardingPreference()
-      ..namespace = 'at_repl'
-      ..rootDomain = rootDomain.rootDomain
-      ..rootPort = rootDomain.rootPort;
-
-    final String? resolvedKeysPath = _resolveKeysFilePath(keysPath, atSign);
-    if (resolvedKeysPath != null) {
-      pref.atKeysFilePath = resolvedKeysPath;
-    }
-
-    AtOnboardingService service = AtOnboardingServiceImpl(atSign, pref);
-    bool success = await service.authenticate();
-    if (success) {
-      atClient = service.atClient!;
-      return true;
-    }
-    return success;
-  }
-
-  String? _resolveKeysFilePath(String? keysPath, String atSign) {
-    if (keysPath == null) {
-      return null;
-    }
-
-    final String trimmed = keysPath.trim();
-    if (trimmed.isEmpty) {
-      return null;
-    }
-
-    final String expanded = _expandHomeDirectory(trimmed);
-    if (expanded.toLowerCase().endsWith('.atkeys')) {
-      return expanded;
-    }
-
-    final String normalizedAtSign = AtUtils.fixAtSign(atSign);
-    final bool hasTrailingSeparator =
-        expanded.endsWith('/') || expanded.endsWith('\\');
-    final String dir =
-        hasTrailingSeparator ? expanded : '$expanded${Platform.pathSeparator}';
-    return '$dir${normalizedAtSign}_key.atKeys';
-  }
-
-  String _expandHomeDirectory(String path) {
-    if (!path.startsWith('~')) {
-      return path;
-    }
-
-    final String? homeDirectory =
-        Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
-    if (homeDirectory == null || homeDirectory.isEmpty) {
-      return path;
-    }
-    if (path == '~') {
-      return homeDirectory;
-    }
-    return path.replaceFirst('~', homeDirectory);
   }
 
   Future<void> _handleRawProtocolCommand(String input) async {
@@ -208,6 +146,8 @@ class REPL {
         await handlePut(input, atClient, outputStream);
       } else if (input.startsWith('/delete ')) {
         await handleDelete(input, atClient, outputStream);
+      } else if (input.startsWith('/notify ')) {
+        await handleNotify(input, atClient, outputStream);
       } else if (input.startsWith('/scan')) {
         await handleScan(input, atClient, outputStream);
       } else if (input.startsWith('/inspect_notify')) {

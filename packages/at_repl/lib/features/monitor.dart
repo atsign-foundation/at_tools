@@ -39,10 +39,13 @@ class MonitorSession implements InteractiveSession {
     if (_shouldDecrypt && atNotification.value != null) {
       _output.writeln(green.wrap('Decrypted value:'));
       _output.writeln(atNotification.value!);
-      final Map<String, dynamic> jsonValue =
-          jsonDecode(atNotification.value!);
-      _output.writeln(cyan.wrap('JSON formatted value:'));
-      _output.writeln(jsonValue);
+      try {
+        final Object? jsonValue = jsonDecode(atNotification.value!);
+        _output.writeln(cyan.wrap('JSON formatted value:'));
+        _output.writeln(jsonValue);
+      } on FormatException {
+        return;
+      }
     }
   }
 
